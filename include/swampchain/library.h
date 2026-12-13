@@ -1,0 +1,6 @@
+#ifndef SWAMPCHAIN_LIBRARY_H
+#define SWAMPCHAIN_LIBRARY_H
+
+void hello();
+
+#endif // SWAMPCHAIN_LIBRARY_H
