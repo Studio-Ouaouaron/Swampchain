@@ -1,0 +1,90 @@
+#pragma once
+#include "StableVector.h"
+#include "swampchain/Handle.h"
+
+
+namespace swamp
+{
+
+
+
+
+
+template<class T>
+class GenerationalPool
+{
+public:
+    explicit GenerationalPool(uint32_t capacity) : slots{capacity} {}
+
+    ~GenerationalPool()
+    {
+        for (std::size_t i = 0; i < slots.size(); ++i)
+            if (slots[i].alive())
+                std::destroy_at(&slots[i].value);
+    }
+
+    template <class... Args>
+    Handle<T> create(Args&&... args)
+    {
+        if (first_free == kNone) {
+            const auto index = static_cast<uint32_t>(slots.size());
+            slots.emplace_back();
+            first_free = index;
+        }
+
+        const uint32_t index = first_free;
+        Slot& s = slots[index];
+        const uint32_t next = s.next_free;
+
+        std::construct_at(&s.value, std::forward<Args>(args)...);
+        first_free = next;
+        ++s.generation;
+        return {index, s.generation};
+    }
+
+    void destroy(Handle<T> h)
+    {
+        if (!valid(h)) return;
+        Slot& s = slots[h.index];
+        std::destroy_at(&s.value);
+        ++s.generation;
+        s.next_free = first_free;
+        first_free = h.index;
+    }
+
+    [[nodiscard]] bool valid(Handle<T> h) const noexcept
+    {
+        return (h.generation & 1u)
+            && h.index < slots.size()
+            && slots[h.index].generation == h.generation;
+    }
+
+    T*       get(Handle<T> h)       noexcept { return valid(h) ? &slots[h.index].value : nullptr; }
+    const T* get(Handle<T> h) const noexcept { return valid(h) ? &slots[h.index].value : nullptr; }
+
+private:
+    static constexpr uint32_t kNone = UINT32_MAX;
+
+    struct Slot
+    {
+        union {
+            uint32_t next_free;
+            T value;
+        };
+        uint32_t generation = 0;   // odd = alive, even = free
+
+        Slot() : next_free(kNone) {}
+        ~Slot() {}
+        Slot(const Slot&) = delete;
+        Slot& operator=(const Slot&) = delete;
+
+        [[nodiscard]] bool alive() const noexcept { return generation & 1u; }
+    };
+
+    StableVector<Slot> slots;
+    uint32_t first_free = kNone;
+};
+
+
+
+}

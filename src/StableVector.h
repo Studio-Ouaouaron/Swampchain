@@ -1,0 +1,67 @@
+#pragma once
+
+#include <memory>
+#include <new>
+
+#include "vmem.h"
+
+
+namespace swamp {
+    template <class T>
+    class StableVector {
+    public:
+        explicit StableVector(const std::size_t max_elements)
+            : reserved(round_up(max_elements * sizeof(T), vmem::page_size())),
+              data(static_cast<T*>(vmem::reserve(reserved))) {
+            if (!data) throw std::bad_alloc{};
+        }
+        ~StableVector() {
+            reset();
+        }
+
+        template <class... Args>
+        T& emplace_back(Args&&... args)
+        {
+            if (const std::size_t needed = (size_ + 1) * sizeof(T); needed > committed) {
+                std::size_t grow = round_up(needed - committed, kCommitChunk);
+                grow = std::min(grow, reserved - committed);
+                if (grow == 0 || !vmem::commit(reinterpret_cast<std::byte*>(data) + committed, grow))
+                    throw std::bad_alloc{};
+                committed += grow;
+            }
+            T* item = std::construct_at(data + size_, std::forward<Args>(args)...);
+            ++size_;
+            return *item;
+        }
+
+        T& push_back(T item) { return emplace_back(std::move(item)); }
+
+        T&       operator[](std::size_t i)       { return data[i]; }
+        const T& operator[](std::size_t i) const { return data[i]; }
+        [[nodiscard]] std::size_t size() const { return size_; }
+        [[nodiscard]] std::size_t capacity() const { return reserved / sizeof(T); }
+
+        StableVector(StableVector const&) = delete;
+        StableVector& operator=(StableVector const&) = delete;
+    private:
+        void reset() noexcept
+        {
+            if (data)
+            {
+                std::destroy_n(data, size_);
+                vmem::release(data, reserved);
+            }
+            data = nullptr;
+            reserved = size_ = committed = 0;
+        }
+
+
+        static constexpr std::size_t kCommitChunk = 16 * 1024;
+        static std::size_t round_up(const std::size_t n, const std::size_t a) { return (n + a - 1) / a * a; }
+
+        std::size_t reserved;
+        T *data;
+        std::size_t size_ = 0;
+        std::size_t committed = 0;
+    };
+}
