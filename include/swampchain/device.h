@@ -17,7 +17,8 @@ namespace swamp {
         {
             UNKNOWN,
             VIDEO_INITIALIZATION_FAILED,
-            DEVICE_ALREADY_EXISTS, /// Only one device at a time is supported.
+            DEVICE_ALREADY_EXISTS, /// Only one device at a time is supported at this time, support could be added without modifying the api but I do not see
+                                   /// the point in doing so at this time for our usecase.
             NULL_ERROR_HANDLER,
             VULKAN_LOADER_NOT_FOUND,
             VALIDATION_LAYER_NOT_AVAILABLE,
@@ -28,15 +29,13 @@ namespace swamp {
         };
         using Error = swamp::Error<ErrorCode>;
 
-
         struct CreateInfo
         {
             bool enable_validation{false};
             std::function<void(Severity, std::string_view message)> message_handler = nullptr;
 
 
-
-            /// Resource cap
+            /// Hard cap set on resources, will fail to allocate more than the specified objects at a time(will return error via std::unexpected and will not throw).
             uint32_t window_cap{16};
         };
 

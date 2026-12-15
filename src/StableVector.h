@@ -19,6 +19,7 @@ namespace swamp {
             reset();
         }
 
+        /// Not thread safe
         template <class... Args>
         [[nodiscard]] T* emplace_back(Args&&... args)
         {
@@ -39,9 +40,12 @@ namespace swamp {
             return item;
         }
 
+        /// Not thread safe
         T* push_back(T item) { return emplace_back(std::move(item)); }
 
+        /// Thread safe
         T&       operator[](std::size_t i)       { return data[i]; }
+        /// Thread safe
         const T& operator[](std::size_t i) const { return data[i]; }
         [[nodiscard]] std::size_t size() const { return size_; }
         [[nodiscard]] std::size_t capacity() const { return reserved / sizeof(T); }
@@ -59,7 +63,6 @@ namespace swamp {
             data = nullptr;
             reserved = size_ = committed = 0;
         }
-
 
         static constexpr std::size_t kCommitChunk = 16 * 1024;
         static std::size_t round_up(const std::size_t n, const std::size_t a) { return (n + a - 1) / a * a; }

@@ -9,7 +9,7 @@ template<class T>
 class GenerationalPool
 {
 public:
-    explicit GenerationalPool(uint32_t capacity) : slots{capacity} {}
+    explicit GenerationalPool(uint32_t capacity) : capacity(capacity), slots{capacity} {}
     enum class ErrorCode
     {
         UNKNOWN,
@@ -27,7 +27,12 @@ public:
     template <class... Args>
     std::expected<Handle<T>, Error> create(Args&&... args)
     {
-        if (first_free == kNone) {
+        if (occupied == capacity)
+        {
+            return std::unexpected<Error>(ErrorCode::OUT_OF_MEMORY);
+        }
+        if (first_free == kNone)
+        {
             const auto index = static_cast<uint32_t>(slots.size());
             if (slots.emplace_back() == nullptr) return std::unexpected<Error>(ErrorCode::OUT_OF_MEMORY);
             first_free = index;
@@ -40,6 +45,8 @@ public:
         std::construct_at(&s.value, std::forward<Args>(args)...);
         first_free = next;
         ++s.generation;
+
+        occupied++;
         return Handle<T>{index, s.generation};
     }
 
@@ -51,6 +58,15 @@ public:
         ++s.generation;
         s.next_free = first_free;
         first_free = h.index;
+
+        occupied--;
+    }
+
+    template <class Fn>
+    void for_each_alive(Fn&& fn)
+    {
+        for (std::size_t i = 0; i < slots.size(); ++i)
+            if (slots[i].alive()) fn(slots[i].value);
     }
 
     [[nodiscard]] bool valid(Handle<T> h) const noexcept
@@ -65,6 +81,8 @@ public:
 
 private:
     static constexpr uint32_t kNone = UINT32_MAX;
+    uint32_t capacity;
+    uint32_t occupied{0};
 
     struct Slot
     {

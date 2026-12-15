@@ -15,7 +15,7 @@ namespace swamp {
         bool sdl_initialized{false};
         VkInstance instance                      = VK_NULL_HANDLE;
         VkDebugUtilsMessengerEXT debug_messenger = VK_NULL_HANDLE;
-        std::function<void(Severity, std::string_view)> message_handler;
+        std::function<void(Severity, std::string_view)> message_handler; ///< Error handler for validation layers.
 
         VkPhysicalDevice physical_device         = VK_NULL_HANDLE;
         VkDevice device                          = VK_NULL_HANDLE;
@@ -41,8 +41,25 @@ namespace swamp {
         template <class Data>
         GenerationalPool<Data>& pool() { return std::get<GenerationalPool<Data>>(pools); }
 
+        template <class Data>
+    void cleanup_pool(GenerationalPool<Data>& pool)
+        {
+            std::size_t leaked = 0;
+            pool.for_each_alive([&](Data& data) {
+                data.deinit(*this);
+                ++leaked;
+            });
+
+            if (leaked > 0 && message_handler)
+                message_handler(Severity::Warning,
+                    std::format("{} {}(s) not destroyed before the device", leaked, Data::kName));
+        }
+
         ~DeviceImpl()
         {
+            if (device != VK_NULL_HANDLE) vkDeviceWaitIdle(device);
+            std::apply([&](auto&... pool) { (cleanup_pool(pool), ...); }, pools);
+
             exists = false;
 
             if (device != VK_NULL_HANDLE)           vkDestroyDevice(device, nullptr);

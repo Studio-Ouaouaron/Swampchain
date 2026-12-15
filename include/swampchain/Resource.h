@@ -5,16 +5,20 @@
 namespace swamp {
     struct DeviceImpl;
 
+    /// Class for manually managed resources using generational handles.
     template <class Data>
     class Resource
     {
     public:
+        /// @brief true if the resource is valid false if it isn't.
         [[nodiscard]] bool valid() const noexcept;
 
     protected:
         [[nodiscard]] Handle<Data> handle() const noexcept { return handle_; }
 
         Resource(DeviceImpl* device, Handle<Data> handle) : device_(device), handle_(handle) {}
+
+        /// @brief returns a reference to the underlying data in the generationnal pool in the device.
         [[nodiscard]] Data& data() const;
 
         DeviceImpl*  device_;

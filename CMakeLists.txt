@@ -1,10 +1,7 @@
-cmake_minimum_required(VERSION 4.1)
+cmake_minimum_required(VERSION 3.25)
 project(Swampchain LANGUAGES CXX)
 
 option(SWAMPCHAIN_BUILD_EXAMPLES "Build the Swampchain examples" ${PROJECT_IS_TOP_LEVEL})
-
-set(CMAKE_CXX_STANDARD 23)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 add_library(Swampchain STATIC
         src/device.cpp
@@ -23,6 +20,8 @@ add_library(Swampchain STATIC
         include/swampchain/Resource.h
         src/resource_impl.hpp
 )
+add_library(swampchain::swampchain ALIAS Swampchain)
+target_compile_features(Swampchain PUBLIC cxx_std_23)
 
 target_include_directories(Swampchain
         PUBLIC
@@ -49,4 +48,10 @@ target_compile_definitions(Swampchain
 
 if(SWAMPCHAIN_BUILD_EXAMPLES)
     add_subdirectory(examples)
+endif()
+
+if(MSVC)
+    target_compile_options(Swampchain PRIVATE /W4)
+else()
+    target_compile_options(Swampchain PRIVATE -Wall -Wextra)
 endif()
