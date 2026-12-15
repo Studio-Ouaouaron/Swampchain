@@ -1,3 +1,3 @@
 # Swampchain
-Abstraction de vulkan.
+Vulkan abstraction
 (work in progress)
