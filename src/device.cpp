@@ -7,31 +7,10 @@
 #include <volk.h>
 #include "Window_impl.hpp"
 #include "GenerationnalPool.h"
+#include "device_impl.hpp"
 
 namespace swamp
 {
-    /// Internal state as to not expose vulkan directly to the library user.
-    struct Device::Impl
-    {
-        VkInstance instance                      = VK_NULL_HANDLE;
-        VkDebugUtilsMessengerEXT debug_messenger = VK_NULL_HANDLE;
-        std::function<void(Severity, std::string_view)> message_handler;
-
-        VkPhysicalDevice physical_device         = VK_NULL_HANDLE;
-        VkDevice device                          = VK_NULL_HANDLE;
-
-
-
-        /// Created objects.
-        GenerationalPool<WindowData> windows{16};
-
-        ~Impl()
-        {
-            if (device != VK_NULL_HANDLE)           vkDestroyDevice(device, nullptr);
-            if (debug_messenger != VK_NULL_HANDLE)  vkDestroyDebugUtilsMessengerEXT(instance, debug_messenger, nullptr);
-            if (instance != VK_NULL_HANDLE)         vkDestroyInstance(instance, nullptr);
-        };
-    };
 
     struct QueueSupport
     {
@@ -84,9 +63,19 @@ namespace swamp
 
 
     std::expected<Device, Device::Error>
-    Device::create(const CreateInfo & create_info)
+    Device::create(const CreateInfo& create_info)
     {
-        SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS);
+        if (DeviceImpl::exists) {
+            return std::unexpected<Error>(ErrorCode::DEVICE_ALREADY_EXISTS);
+        }
+        auto impl = std::make_unique<DeviceImpl>(create_info);
+
+        if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS))
+        {
+            return std::unexpected<Device::Error>(Device::ErrorCode::VIDEO_INITIALIZATION_FAILED);
+        }
+        impl->sdl_initialized = true;
+
         if (create_info.enable_validation && create_info.message_handler == nullptr)
         {
             return std::unexpected(Error{ErrorCode::NULL_ERROR_HANDLER});
@@ -98,7 +87,6 @@ namespace swamp
             return std::unexpected(Error{ErrorCode::VULKAN_LOADER_NOT_FOUND});
         }
 
-        auto impl = std::make_unique<Impl>();
 
 #pragma region Instance Creation
         std::vector<const char*> instance_layers;
@@ -133,7 +121,7 @@ namespace swamp
         };
 
         if (vkCreateInstance(&createInfo, nullptr, &impl.get()->instance) != VK_SUCCESS) {
-            return std::unexpected(Device::Error{ErrorCode::INSTANCE_CREATION_FAILED});
+            return std::unexpected(Error{ErrorCode::INSTANCE_CREATION_FAILED});
         }
         volkLoadInstance(impl.get()->instance);
 
@@ -164,7 +152,7 @@ namespace swamp
         vkEnumeratePhysicalDevices(impl.get()->instance, &physical_device_count, nullptr);
         if (physical_device_count == 0)
         {
-            return std::unexpected(Device::Error{ErrorCode::NO_PHYSICAL_DEVICE_FOUND});
+            return std::unexpected(Error{ErrorCode::NO_PHYSICAL_DEVICE_FOUND});
         }
         std::vector<VkPhysicalDevice> physical_device_list{physical_device_count};
         vkEnumeratePhysicalDevices(impl.get()->instance, &physical_device_count, physical_device_list.data());
@@ -198,7 +186,7 @@ namespace swamp
             }
         }
         if (highest_device_score == -1) {
-            return std::unexpected(Device::Error{ErrorCode::NO_SUITABLE_DEVICE_FOUND});
+            return std::unexpected(Error{ErrorCode::NO_SUITABLE_DEVICE_FOUND});
         }
 #pragma endregion
 
@@ -250,22 +238,38 @@ namespace swamp
         };
         if (vkCreateDevice(impl.get()->physical_device, &device_create_info, nullptr, &impl.get()->device) != VK_SUCCESS)
         {
-            return std::unexpected(Device::Error{ErrorCode::FAILED_TO_CREATE_DEVICE});
+            return std::unexpected(Error{ErrorCode::FAILED_TO_CREATE_DEVICE});
         }
 
         volkLoadDevice(impl.get()->device);
 #pragma endregion
+
+        impl.get()->main_queue.queue_family_index = queue_support.main_queue_index.value();
+        vkGetDeviceQueue(impl->device, impl->main_queue.queue_family_index, 0, &impl->main_queue.queue);
+
+
+
         return Device(std::move(impl));
     }
 
-    Window Device::createWindow(const Window::CreateInfo &) const {
-        const Window win = Window{impl_->windows.create()};
-        WindowData* data = impl_->windows.get(win.handle);
-        data->window = SDL_CreateWindow("Window", 300, 300, SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE);
-        return win;
+#pragma region Resource creation
+
+    /// Window;
+    std::expected<Window, Window::Error> Device::create_window(const Window::CreateInfo &info) {
+        auto handle = impl_->create_resource<WindowData>(info);
+        if (!handle) return std::unexpected(handle.error());
+        return Window{impl_.get(), *handle};
+    }
+    void Device::destroy_window(Window win)
+    {
+        impl_->destroy_resource(win.handle_);
     }
 
-    Device::Device(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) { }
+
+#pragma endregion
+
+
+    Device::Device(std::unique_ptr<DeviceImpl> impl) : impl_(std::move(impl)) { }
 
 
     Device::~Device() = default;

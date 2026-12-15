@@ -16,6 +16,12 @@ add_library(Swampchain STATIC
         src/Window.cpp
         src/Window_impl.hpp
         include/swampchain/Handle.h
+        include/swampchain/input.hpp
+        src/input.cpp
+        include/swampchain/Error.hpp
+        src/device_impl.hpp
+        include/swampchain/Resource.h
+        src/resource_impl.hpp
 )
 
 target_include_directories(Swampchain

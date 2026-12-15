@@ -20,21 +20,26 @@ namespace swamp {
         }
 
         template <class... Args>
-        T& emplace_back(Args&&... args)
+        [[nodiscard]] T* emplace_back(Args&&... args)
         {
-            if (const std::size_t needed = (size_ + 1) * sizeof(T); needed > committed) {
-                std::size_t grow = round_up(needed - committed, kCommitChunk);
-                grow = std::min(grow, reserved - committed);
-                if (grow == 0 || !vmem::commit(reinterpret_cast<std::byte*>(data) + committed, grow))
-                    throw std::bad_alloc{};
+            const std::size_t needed = (size_ + 1) * sizeof(T);
+            if (needed > reserved)
+                return nullptr; /// out of memory
+
+            if (needed > committed) {
+                const std::size_t grow = std::min(round_up(needed - committed, kCommitChunk),
+                                                  reserved - committed);
+                if (!vmem::commit(reinterpret_cast<std::byte*>(data) + committed, grow))
+                    return nullptr;
                 committed += grow;
             }
+
             T* item = std::construct_at(data + size_, std::forward<Args>(args)...);
             ++size_;
-            return *item;
+            return item;
         }
 
-        T& push_back(T item) { return emplace_back(std::move(item)); }
+        T* push_back(T item) { return emplace_back(std::move(item)); }
 
         T&       operator[](std::size_t i)       { return data[i]; }
         const T& operator[](std::size_t i) const { return data[i]; }

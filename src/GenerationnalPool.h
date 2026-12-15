@@ -5,16 +5,17 @@
 
 namespace swamp
 {
-
-
-
-
-
 template<class T>
 class GenerationalPool
 {
 public:
     explicit GenerationalPool(uint32_t capacity) : slots{capacity} {}
+    enum class ErrorCode
+    {
+        UNKNOWN,
+        OUT_OF_MEMORY
+    };
+    using Error = swamp::Error<ErrorCode>;
 
     ~GenerationalPool()
     {
@@ -24,11 +25,11 @@ public:
     }
 
     template <class... Args>
-    Handle<T> create(Args&&... args)
+    std::expected<Handle<T>, Error> create(Args&&... args)
     {
         if (first_free == kNone) {
             const auto index = static_cast<uint32_t>(slots.size());
-            slots.emplace_back();
+            if (slots.emplace_back() == nullptr) return std::unexpected<Error>(ErrorCode::OUT_OF_MEMORY);
             first_free = index;
         }
 
@@ -39,7 +40,7 @@ public:
         std::construct_at(&s.value, std::forward<Args>(args)...);
         first_free = next;
         ++s.generation;
-        return {index, s.generation};
+        return Handle<T>{index, s.generation};
     }
 
     void destroy(Handle<T> h)

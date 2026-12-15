@@ -3,15 +3,21 @@
 #include <expected>
 #include <functional>
 
+#include "Error.hpp"
 #include "Window.h"
 
 namespace swamp {
     enum class Severity { Verbose, Info, Warning, Error };
+    struct DeviceImpl;
+
     class Device
     {
     public:
-        enum class ErrorCode {
+        enum class ErrorCode
+        {
             UNKNOWN,
+            VIDEO_INITIALIZATION_FAILED,
+            DEVICE_ALREADY_EXISTS, /// Only one device at a time is supported.
             NULL_ERROR_HANDLER,
             VULKAN_LOADER_NOT_FOUND,
             VALIDATION_LAYER_NOT_AVAILABLE,
@@ -20,25 +26,24 @@ namespace swamp {
             NO_SUITABLE_DEVICE_FOUND,
             FAILED_TO_CREATE_DEVICE,
         };
-        class Error
-        {
-        public:
-            explicit Error(ErrorCode code = ErrorCode::UNKNOWN) : code_(code) { };
-            [[nodiscard]] ErrorCode code() const { return code_; }
-        private:
-            ErrorCode code_ = ErrorCode::UNKNOWN;
-        };
+        using Error = swamp::Error<ErrorCode>;
 
 
         struct CreateInfo
         {
             bool enable_validation{false};
             std::function<void(Severity, std::string_view message)> message_handler = nullptr;
+
+
+
+            /// Resource cap
+            uint32_t window_cap{16};
         };
 
         static std::expected<Device, Error> create(const CreateInfo&);
 
-        Window createWindow(const Window::CreateInfo &) const;
+        [[nodiscard]] std::expected<Window, Window::Error> create_window(const Window::CreateInfo &);
+        void destroy_window(Window);
 
         Device(Device&&) noexcept;
         Device& operator=(Device&&) noexcept;
@@ -46,10 +51,9 @@ namespace swamp {
         Device& operator=(const Device&) = delete;
         ~Device();
     private:
-        struct Impl;
-        explicit Device(std::unique_ptr<Impl> impl);
+        explicit Device(std::unique_ptr<DeviceImpl> impl);
 
 
-        std::unique_ptr<Impl> impl_;
+        std::unique_ptr<DeviceImpl> impl_;
     };
 }
