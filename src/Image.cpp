@@ -5,7 +5,7 @@
 namespace swamp {
     template class Resource<ImageData>;
 
-    static VkFormat to_vulkan(Format format)
+    VkFormat to_vulkan(Format format)
     {
         switch (format)
         {
@@ -21,6 +21,7 @@ namespace swamp {
             case Format::R16U:    return VK_FORMAT_R16_UINT;
             case Format::RG16U:   return VK_FORMAT_R16G16_UINT;
             case Format::RGBA8U:  return VK_FORMAT_R8G8B8A8_UINT;
+            case Format::D32F: return VK_FORMAT_D32_SFLOAT;
         }
         return VK_FORMAT_UNDEFINED;
     }
@@ -47,18 +48,26 @@ namespace swamp {
         format = info.format;
         const VkFormat vk_format = to_vulkan(info.format);
         const bool is_3d = info.depth > 1;
+        const bool is_depth = is_depth_format(info.format);
+        aspect = is_depth ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
+
+        VkImageUsageFlags usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+        if (is_depth) usage |= VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+        else          usage |= VK_IMAGE_USAGE_STORAGE_BIT;
+        if (!is_depth && !is_3d) usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+
 
         const VkImageCreateInfo image_info = {
             .sType       = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
-            .imageType   = VK_IMAGE_TYPE_2D,
+            .imageType   = is_3d ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D,
             .format      = vk_format,
-            .extent      = { info.width, info.height, 1 },
+
+            .extent      = extent,
             .mipLevels   = 1,
             .arrayLayers = 1,
             .samples     = VK_SAMPLE_COUNT_1_BIT,
             .tiling      = VK_IMAGE_TILING_OPTIMAL,
-            .usage       = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT
-                         | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+            .usage        = usage,
         };
         const VmaAllocationCreateInfo allocation_info = { .usage = VMA_MEMORY_USAGE_AUTO };
         if (vmaCreateImage(device.allocator, &image_info, &allocation_info, &image, &allocation, nullptr) != VK_SUCCESS)
@@ -69,7 +78,7 @@ namespace swamp {
             .image            = image,
             .viewType         = is_3d ? VK_IMAGE_VIEW_TYPE_3D : VK_IMAGE_VIEW_TYPE_2D,
             .format           = vk_format,
-            .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 },
+            .subresourceRange = { aspect, 0, 1, 0, 1 },
         };
         if (vkCreateImageView(device.device, &view_info, nullptr, &view) != VK_SUCCESS)
             return std::unexpected(Error{Error::Code::IMAGE_CREATION_FAILED});
@@ -91,6 +100,7 @@ namespace swamp {
     uint32_t Image::index_for(bool is_uint, bool is_3d) const
     {
         const ImageData& d = data();
+        device_->require(!is_depth_format(d.format), "Depth images can't be used as Image2D or Image3D");
         const bool image_is_uint = is_uint_format(d.format);
         const bool image_is_3d   = d.extent.depth > 1; // needs VkExtent3D
 

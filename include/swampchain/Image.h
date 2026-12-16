@@ -15,6 +15,8 @@ namespace swamp
         RGBA8, RGBA16F, RGBA32F, RG16F, R8, R16F, R32F,
         // Image2D<uint32_t> / Image3D<uint32_t>
         R8U, R16U, R32U, RG16U, RGBA8U,
+        // Depth targets of graphics passes
+        D32F,
     };
 
     class Image : public Resource<ImageData>

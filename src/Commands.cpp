@@ -4,8 +4,10 @@
 
 namespace swamp
 {
-    static void transition(VkCommandBuffer cmd, VkImage image, VkImageLayout from, VkImageLayout to)
+    static void transition(VkCommandBuffer cmd, VkImage image, VkImageLayout from, VkImageLayout to,
+                           VkImageAspectFlags aspect = VK_IMAGE_ASPECT_COLOR_BIT)
     {
+
        const VkImageMemoryBarrier2 barrier = {
             .sType               = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
             .srcStageMask        = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
@@ -17,7 +19,7 @@ namespace swamp
             .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
             .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
             .image               = image,
-            .subresourceRange    = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 },
+            .subresourceRange = { aspect, 0, 1, 0, 1 },
         };
         const VkDependencyInfo info = {
             .sType                   = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
@@ -29,6 +31,7 @@ namespace swamp
 
     void Commands::barrier()
     {
+        device_.require(!in_graphics_, "Only drawing is allowed inside graphics()");
         const VkMemoryBarrier2 barrier = {
             .sType         = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
             .srcStageMask  = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
@@ -47,13 +50,14 @@ namespace swamp
     void Commands::prepare(ImageData& data)
     {
         if (data.layout == VK_IMAGE_LAYOUT_GENERAL) return;
-        transition(slot_.cmd, data.image, data.layout, VK_IMAGE_LAYOUT_GENERAL);
+        transition(slot_.cmd, data.image, data.layout, VK_IMAGE_LAYOUT_GENERAL, data.aspect);
         data.layout = VK_IMAGE_LAYOUT_GENERAL;
     }
 
     void Commands::clear(const Image& image, const Color& color)
     {
         ImageData& data = image.data();
+        device_.require(!is_depth_format(data.format), "clear() is for colors: clear a depth image in graphics()");
         barrier();
         prepare(data);
 
@@ -66,6 +70,7 @@ namespace swamp
     {
         WindowData& target = window.data();
         ImageData&  source = image.data();
+        device_.require(!is_depth_format(source.format), "A depth image can't be presented");
 
         const std::optional<uint32_t> index = target.acquire(device_);
         if (!index) return; // minimized: nothing to show
@@ -187,5 +192,105 @@ namespace swamp
         vkCmdCopyBuffer(slot_.cmd, from.data().buffer, result->buffer.buffer, 1, &region);
         slot_.readbacks.push_back(result);
         return result;
+    }
+
+
+    void Commands::graphics(std::string_view /*name*/, const Targets& targets, const std::function<void(GraphicsPass&)>& record)
+    {
+        device_.require(!targets.colors.empty() || targets.depth, "graphics() needs at least one target");
+        barrier(); // wait for the previous work
+
+        const VkExtent3D size = (targets.colors.empty() ? targets.depth->image : targets.colors[0].image).data().extent;
+
+        const auto attachment = [&](const Image& image, bool is_depth, bool clear, VkClearValue value) {
+            const ImageData& data = image.data();
+            device_.require(is_depth_format(data.format) == is_depth, "graphics(): wrong kind of image for this target");
+            device_.require(data.extent.width == size.width && data.extent.height == size.height && data.extent.depth == 1,
+                            "graphics(): all targets must be 2D and have the same size");
+            return VkRenderingAttachmentInfo{
+                .sType       = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+                .imageView   = data.view,
+                .imageLayout = VK_IMAGE_LAYOUT_GENERAL,
+                .loadOp      = clear ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD,
+                .storeOp     = VK_ATTACHMENT_STORE_OP_STORE,
+                .clearValue  = value,
+            };
+        };
+
+        std::vector<VkRenderingAttachmentInfo> colors;
+        for (const ColorTarget& target : targets.colors)
+        {
+            const Color c = target.clear.value_or(Color{});
+            colors.push_back(attachment(target.image, false, target.clear.has_value(),
+                                        { .color = { .float32 = { c.r, c.g, c.b, c.a } } }));
+        }
+        VkRenderingAttachmentInfo depth = {};
+        if (targets.depth)
+            depth = attachment(targets.depth->image, true, targets.depth->clear.has_value(),
+                               { .depthStencil = { targets.depth->clear.value_or(1.0f), 0 } });
+
+        const VkRect2D area = { {0, 0}, { size.width, size.height } };
+        const VkRenderingInfo info = {
+            .sType                = VK_STRUCTURE_TYPE_RENDERING_INFO,
+            .renderArea           = area,
+            .layerCount           = 1,
+            .colorAttachmentCount = static_cast<uint32_t>(colors.size()),
+            .pColorAttachments    = colors.data(),
+            .pDepthAttachment     = targets.depth ? &depth : nullptr,
+        };
+        const VkViewport viewport = { 0, 0, static_cast<float>(size.width), static_cast<float>(size.height), 0, 1 };
+
+        vkCmdBeginRendering(slot_.cmd, &info);
+        vkCmdSetViewport(slot_.cmd, 0, 1, &viewport);
+        vkCmdSetScissor(slot_.cmd, 0, 1, &area);
+        vkCmdBindDescriptorSets(slot_.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, device_.bindless.pipeline_layout,
+                                0, 1, &device_.bindless.set, 0, nullptr);
+        GraphicsPass pass{*this, targets};
+        in_graphics_ = true;
+        record(pass);
+        in_graphics_ = false;
+        vkCmdEndRendering(slot_.cmd);
+    }
+
+    void Commands::draw_indirect(const SliceBase& draws, uint32_t count)
+    {
+        vkCmdDrawIndirect(slot_.cmd, draws.data().buffer, draws.offset_, count, sizeof(DrawArgs));
+    }
+
+    Format Commands::format_of(const Image& image) { return image.data().format; }
+
+    void GraphicsPass::bind(const GraphicsPipeline& pipeline)
+    {
+        pipeline_ = &pipeline.data();
+
+        // Vulkan needs the pipeline and the images to agree on the formats.
+        const auto& info = *pipeline_->graphics;
+        bool same = info.color_formats.size() == targets_.colors.size()
+                 && info.depth_format.has_value() == targets_.depth.has_value();
+        for (std::size_t i = 0; same && i < info.color_formats.size(); ++i)
+            same = info.color_formats[i] == commands_.format_of(targets_.colors[i].image);
+        if (same && targets_.depth)
+            same = *info.depth_format == commands_.format_of(targets_.depth->image);
+        commands_.device_.require(same, "The targets of graphics() don't match the formats of " + pipeline_->file.filename().string());
+
+        vkCmdBindPipeline(commands_.slot_.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_->pipeline);
+    }
+
+    void GraphicsPass::push_bytes(std::span<const std::byte> bytes)
+    {
+        vkCmdPushConstants(commands_.slot_.cmd, commands_.device_.bindless.pipeline_layout,
+                           VK_SHADER_STAGE_ALL, 0, static_cast<uint32_t>(bytes.size()), bytes.data());
+    }
+
+    void GraphicsPass::draw(uint32_t vertex_count, uint32_t instance_count)
+    {
+        commands_.device_.require(pipeline_, "Call bind() before draw()");
+        vkCmdDraw(commands_.slot_.cmd, vertex_count, instance_count, 0, 0);
+    }
+
+    void GraphicsPass::draw_indirect(const Slice<DrawArgs>& draws)
+    {
+        commands_.device_.require(pipeline_, "Call bind() before draw_indirect()");
+        commands_.draw_indirect(draws, static_cast<uint32_t>(draws.size()));
     }
 }

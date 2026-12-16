@@ -1,7 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <span>
-#include <c++/13/filesystem>
+#include <filesystem>
 
 #include "Error.hpp"
 #include "Resource.h"
@@ -15,7 +15,8 @@ namespace swamp {
         OUT_OF_POOL_MEMORY,
         INVALID_SPIRV,
         PIPELINE_CREATION_FAILED,
-        COMPILATION_FAILED
+        COMPILATION_FAILED,
+        NO_TARGET
     };
     using PipelineError = Error<PipelineErrorCode>;
 

@@ -219,6 +219,7 @@ namespace swamp
         VkPhysicalDeviceVulkan11Features features11 = {
             .sType                    = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES,
             .storageBuffer16BitAccess = VK_TRUE,
+            .shaderDrawParameters = VK_TRUE,
         };
 
         VkPhysicalDeviceVulkan12Features features12 = {
@@ -247,6 +248,9 @@ namespace swamp
             .sType    = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
             .pNext    = &features13,
             .features = {
+                .multiDrawIndirect              = VK_TRUE,
+                .vertexPipelineStoresAndAtomics = VK_TRUE,
+                .fragmentStoresAndAtomics       = VK_TRUE,
                 .shaderStorageImageReadWithoutFormat  = VK_TRUE,
                 .shaderStorageImageWriteWithoutFormat = VK_TRUE,
                 .shaderInt16 = VK_TRUE,
@@ -336,7 +340,8 @@ namespace swamp
         if (!handle) return std::unexpected(handle.error());
 
         Image image{impl_.get(), *handle};
-        impl_->bindless.set_image(impl_->device, image.index(), image.data().view);
+        if (!is_depth_format(info.format))
+            impl_->bindless.set_image(impl_->device, image.index(), image.data().view);
         impl_->submit([&](Commands& cmd) { cmd.prepare(image.data()); });
         return image;
     }
@@ -354,6 +359,13 @@ namespace swamp
     {
         impl_->destroy_resource(pipeline.handle_);
     }
+
+    std::expected<GraphicsPipeline, PipelineError> Device::create_graphics_pipeline(const GraphicsPipeline::CreateInfo& info) {
+        auto handle = impl_->create_resource<PipelineData>(info);
+        if (!handle) return std::unexpected(handle.error());
+        return GraphicsPipeline{impl_.get(), *handle};
+    }
+    void Device::destroy_pipeline(GraphicsPipeline pipeline) { impl_->destroy_resource(pipeline.handle_); }
 
 #pragma endregion
 

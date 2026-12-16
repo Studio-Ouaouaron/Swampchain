@@ -6,6 +6,7 @@
 #include "Commands.h"
 #include "ComputePipeline.h"
 #include "Error.hpp"
+#include "GraphicsPipeline.h"
 #include "Image.h"
 #include "Window.h"
 #include "Ticket.h"
@@ -87,6 +88,9 @@ namespace swamp {
 
         [[nodiscard]] std::expected<ComputePipeline, PipelineError> create_compute_pipeline(const ComputePipeline::CreateInfo&);
         void destroy_pipeline(ComputePipeline);
+
+        [[nodiscard]] std::expected<GraphicsPipeline, PipelineError> create_graphics_pipeline(const GraphicsPipeline::CreateInfo&);
+        void destroy_pipeline(GraphicsPipeline);
 
         Device(Device&&) noexcept;
         Device& operator=(Device&&) noexcept;

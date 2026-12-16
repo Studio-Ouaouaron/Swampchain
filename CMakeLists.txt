@@ -48,6 +48,8 @@ add_library(Swampchain STATIC
         src/Buffer.cpp
         src/ShaderErrors.hpp
         src/ShaderErrors.cpp
+        include/swampchain/GraphicsPipeline.h
+        include/swampchain/GraphicsPass.h
 )
 
 add_library(swampchain::swampchain ALIAS Swampchain)

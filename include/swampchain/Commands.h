@@ -5,6 +5,7 @@
 #include "Buffer.h"
 #include "Color.h"
 #include "ComputePass.h"
+#include "GraphicsPass.h"
 #include "Image.h"
 
 namespace swamp
@@ -23,6 +24,7 @@ namespace swamp
 
         void compute(std::string_view name, const std::function<void(ComputePass&)>& record);
 
+        void graphics(std::string_view name, const Targets& targets, const std::function<void(GraphicsPass&)>& record);
 
         void clear(const Image& image, const Color& color);
 
@@ -62,6 +64,7 @@ namespace swamp
         friend struct DeviceImpl;
         friend class Device;
         friend class ComputePass;
+        friend class GraphicsPass;
         Commands(DeviceImpl& device, CommandSlot& slot) : device_(device), slot_(slot) {}
 
         struct TempBytes { SliceBase slice; std::byte* cpu; };
@@ -69,10 +72,14 @@ namespace swamp
         void copy_bytes(const SliceBase& from, const SliceBase& to);
         std::shared_ptr<ReadbackData> read_bytes(const SliceBase& from);
 
+        void draw_indirect(const SliceBase& draws, uint32_t count);
+        static Format format_of(const Image& image);
+
         void barrier();
         void prepare(ImageData& data);
 
         DeviceImpl&  device_;
         CommandSlot& slot_;
+        bool in_graphics_ = false;
     };
 }
