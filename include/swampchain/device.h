@@ -43,6 +43,8 @@ namespace swamp {
             uint32_t window_cap{16};
             uint32_t image_cap{16};
             uint32_t pipeline_cap{256};
+            uint32_t buffer_cap{1024};
+            uint64_t temp_block_size{4 * 1024 * 1024};
         };
 
         static std::expected<Device, Error> create(const CreateInfo&);
@@ -50,6 +52,32 @@ namespace swamp {
         Ticket submit(const std::function<void(Commands&)>& record);
 
         void reload_shaders();
+
+
+        template <GpuType T>
+        [[nodiscard]]
+        std::expected<Buffer<T>, BufferError> create_buffer(uint64_t count)
+        {
+            return create_buffer_bytes(count, sizeof(T)).transform([](const SliceBase& whole) { return Buffer<T>{whole}; });
+        }
+        template <GpuType T>
+        void destroy_buffer(const Buffer<T>& buffer) { destroy_buffer_bytes(buffer); }
+
+        template <GpuType T>
+        Ticket
+        write(const Slice<T>& to, std::span<const std::type_identity_t<T>> values)
+        {
+            return submit([&](Commands& cmd) { cmd.write(to, values); });
+        }
+        template <GpuType T>
+        [[nodiscard]]
+        std::vector<T> read(const Slice<T>& from)
+        {
+            std::optional<Readback<T>> result;
+            submit([&](Commands& cmd) { result = cmd.read(from); });
+            return result->get();
+        }
+
 
         [[nodiscard]] std::expected<Window, Window::Error> create_window(const Window::CreateInfo &);
         void destroy_window(Window);
@@ -67,7 +95,8 @@ namespace swamp {
         ~Device();
     private:
         explicit Device(std::unique_ptr<DeviceImpl> impl);
-
+        std::expected<SliceBase, BufferError> create_buffer_bytes(uint64_t count, uint64_t element_size);
+        void destroy_buffer_bytes(const SliceBase& buffer);
 
         std::unique_ptr<DeviceImpl> impl_;
     };

@@ -3,6 +3,6 @@
 
 struct GradientPush
 {
-    uint32_t image;
-    float    time;
+    swamp::Image2D<float> image;
+    float                 time;
 };

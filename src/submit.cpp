@@ -1,3 +1,6 @@
+#include <utility>
+
+#include "Buffer_impl.hpp"
 #include "device_impl.hpp"
 
 
@@ -33,6 +36,7 @@ namespace swamp
         }
 
         command_slots.back().presents.clear();
+        release_temp_memory(command_slots.back());
         command_slots.back().ticket = UINT64_MAX;
         return command_slots.back();
     }
@@ -56,7 +60,27 @@ namespace swamp
         check(vkBeginCommandBuffer(slot.cmd, &begin_info), "vkBeginCommandBuffer");
 
         Commands commands{*this, slot};
+        const bool was_recording = std::exchange(recording, true);
         record(commands);
+        recording = was_recording;
+
+        if (!slot.readbacks.empty())
+        {
+            // Makes the results visible to the CPU.
+            const VkMemoryBarrier2 to_cpu = {
+                .sType         = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
+                .srcStageMask  = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                .srcAccessMask = VK_ACCESS_2_MEMORY_WRITE_BIT,
+                .dstStageMask  = VK_PIPELINE_STAGE_2_HOST_BIT,
+                .dstAccessMask = VK_ACCESS_2_HOST_READ_BIT,
+            };
+            const VkDependencyInfo info = {
+                .sType              = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+                .memoryBarrierCount = 1,
+                .pMemoryBarriers    = &to_cpu,
+            };
+            vkCmdPipelineBarrier2(slot.cmd, &info);
+        }
 
         check(vkEndCommandBuffer(slot.cmd), "vkEndCommandBuffer");
         slot.ticket = ++last_value;
@@ -96,6 +120,12 @@ namespace swamp
 
         const Ticket ticket{this, slot.ticket};
 
+        for (const auto& readback : slot.readbacks)
+        {
+            readback->ticket    = ticket;
+            readback->submitted = true;
+        }
+
         for (const auto& [window, image] : slot.presents)
         {
             const VkPresentInfoKHR present_info = {
@@ -122,5 +152,37 @@ namespace swamp
     Device::submit(const std::function<void(Commands&)>& record)
     {
         return impl_->submit(record);
+    }
+
+    Handle<BufferData> DeviceImpl::acquire_temp_block(uint64_t size)
+    {
+        if (size <= temp_block_size && !free_temp_blocks.empty())
+        {
+            const Handle<BufferData> block = free_temp_blocks.back();
+            free_temp_blocks.pop_back();
+            return block;
+        }
+        const auto block = create_resource<BufferData>(BufferData::CreateInfo{
+            .size = std::max(size, temp_block_size), .memory = Memory::UPLOAD });
+        require(block.has_value(), "Out of memory for temporary data");
+        return *block;
+    }
+
+    void DeviceImpl::free_temp_block(Handle<BufferData> block)
+    {
+        pool<BufferData>().get(block)->destroy(*this);
+        pool<BufferData>().destroy(block);
+    }
+
+    void DeviceImpl::release_temp_memory(CommandSlot& slot)
+    {
+        for (const Handle<BufferData> block : slot.temp_blocks)
+        {
+            if (pool<BufferData>().get(block)->size > temp_block_size) free_temp_block(block);
+            else free_temp_blocks.push_back(block);
+        }
+        slot.temp_blocks.clear();
+        slot.temp_offset = 0;
+        slot.readbacks.clear();
     }
 }

@@ -4,6 +4,7 @@
 #include <vk_mem_alloc.h>
 #include <functional>
 
+#include "Buffer_impl.hpp"
 #include "bindless.hpp"
 #include "swampchain/device.h"
 #include "GenerationnalPool.h"
@@ -21,6 +22,10 @@ namespace swamp {
 
         struct Present { WindowData* window; uint32_t image; };
         std::vector<Present> presents;
+
+        std::vector<Handle<BufferData>> temp_blocks; ///< Memory for alloc_temp(), given back when the slot is reused.
+        uint64_t temp_offset = 0;                    ///< In the last block.
+        std::vector<std::shared_ptr<ReadbackData>> readbacks; ///< Keeps them alive until the GPU is done.
     };
 
     /// Internal state as to not expose vulkan directly to the library user.
@@ -61,11 +66,12 @@ namespace swamp {
         std::tuple<
             GenerationalPool<WindowData>,
             GenerationalPool<ImageData>,
-            GenerationalPool<PipelineData>
+            GenerationalPool<PipelineData>,
+            GenerationalPool<BufferData>
         > pools;
 
         explicit DeviceImpl(const Device::CreateInfo& create_info)
-            : pools{create_info.window_cap, create_info.image_cap, create_info.pipeline_cap}
+            : pools{create_info.window_cap, create_info.image_cap, create_info.pipeline_cap, create_info.buffer_cap}
         {
             exists = true;
         }
@@ -90,6 +96,8 @@ namespace swamp {
         ~DeviceImpl()
         {
             if (device != VK_NULL_HANDLE) vkDeviceWaitIdle(device);
+            for (CommandSlot& slot : command_slots) release_temp_memory(slot);
+            for (const Handle<BufferData> block : free_temp_blocks) free_temp_block(block);
             std::apply([&](auto&... pool) { (cleanup_pool(pool), ...); }, pools);
 
             exists = false;
@@ -98,6 +106,7 @@ namespace swamp {
             {
                 vkDestroyCommandPool(device, slot.pool, nullptr);
             }
+            command_slots.clear();
 
             if (device != VK_NULL_HANDLE) bindless.deinit(device);
             if (timeline != VK_NULL_HANDLE) vkDestroySemaphore(device, timeline, nullptr);
@@ -131,6 +140,7 @@ namespace swamp {
         template <class Data>
         void destroy_resource(Handle<Data> handle)
         {
+            require(!recording, "Resources can't be destroyed inside submit()");
             auto& resources = pool<Data>();
 
             Data* data = resources.get(handle);
@@ -152,6 +162,20 @@ namespace swamp {
             report(Severity::Error, std::format("{} failed (VkResult {})", what, static_cast<int>(result)));
             std::abort();
         }
+
+        bool recording = false;
+        void require(bool condition, const std::string& message) const
+        {
+            if (condition) return;
+            report(Severity::Error, message);
+            std::abort();
+        }
+
+        uint64_t temp_block_size;
+        std::vector<Handle<BufferData>> free_temp_blocks;
+        Handle<BufferData> acquire_temp_block(uint64_t size);
+        void free_temp_block(Handle<BufferData> block);
+        void release_temp_memory(CommandSlot& slot);
     };
 
 

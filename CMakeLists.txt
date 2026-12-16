@@ -41,6 +41,11 @@ add_library(Swampchain STATIC
         include/swampchain/ComputePass.h
         src/slang.cpp
         include/swampchain/slang.h
+        include/swampchain/shared/images.h
+        include/swampchain/Buffer.h
+        include/swampchain/shared/buffers.h
+        src/Buffer_impl.hpp
+        src/Buffer.cpp
 )
 
 add_library(swampchain::swampchain ALIAS Swampchain)

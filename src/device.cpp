@@ -5,6 +5,8 @@
 #include <optional>
 #include <vector>
 #include <volk.h>
+
+#include "Buffer_impl.hpp"
 #include "Window_impl.hpp"
 #include "GenerationnalPool.h"
 #include "device_impl.hpp"
@@ -341,6 +343,7 @@ namespace swamp
 
     void Device::reload_shaders()
     {
+        impl_->require(!impl_->recording, "reload_shaders() can't be called inside submit()");
         const auto now = std::chrono::steady_clock::now();
         if (now - impl_->last_reload_check < std::chrono::milliseconds(200)) return;
         impl_->last_reload_check = now;
@@ -350,6 +353,15 @@ namespace swamp
         });
     }
 
+    std::expected<SliceBase, BufferError> Device::create_buffer_bytes(uint64_t count, uint64_t element_size)
+    {
+        if (count > UINT64_MAX / element_size) return std::unexpected(BufferError{BufferErrorCode::INVALID_SIZE});
+
+        auto handle = impl_->create_resource<BufferData>(BufferData::CreateInfo{ .size = count * element_size });
+        if (!handle) return std::unexpected(handle.error());
+        return SliceBase{impl_.get(), *handle, 0, count * element_size};
+    }
+    void Device::destroy_buffer_bytes(const SliceBase& buffer) { impl_->destroy_resource(buffer.handle_); }
 
 
     Device::Device(std::unique_ptr<DeviceImpl> impl) : impl_(std::move(impl)) { }

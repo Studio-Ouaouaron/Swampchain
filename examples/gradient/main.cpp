@@ -13,7 +13,6 @@ int main()
         {
             std::println("[VALIDATION]: {}", msg);
         },
-        .window_cap = 1
     });
     if (!device)
     {
@@ -30,8 +29,8 @@ int main()
         .height = 720,
     }).value();
 
-    auto pipeline      = device->create_compute_pipeline({ .file = EXAMPLE_DIR "/gradient.slang" }).value();
-    auto band_pipeline = device->create_compute_pipeline({ .file = EXAMPLE_DIR "/band.slang" }).value();
+    swamp::ComputePipeline pipeline      = device->create_compute_pipeline({ .file = EXAMPLE_DIR "/gradient.slang" }).value();
+    swamp::ComputePipeline band_pipeline = device->create_compute_pipeline({ .file = EXAMPLE_DIR "/band.slang" }).value();
 
     const auto start = std::chrono::steady_clock::now();
 
@@ -51,12 +50,12 @@ int main()
         device->submit([&](swamp::Commands& cmd) {
             cmd.compute("gradient", [&](swamp::ComputePass& pass) {
                 pass.bind(pipeline);
-                pass.push(GradientPush{ .image = image.index(), .time = time });
+                pass.push(GradientPush{ .image = image, .time = time });
                 pass.dispatch(1280, 720);
             });
             cmd.compute("band", [&](swamp::ComputePass& pass) {
                 pass.bind(band_pipeline);
-                pass.push(GradientPush{ .image = image.index(), .time = time });
+                pass.push(GradientPush{ .image = image, .time = time });
                 pass.dispatch(1280, 720);
             });
             cmd.present(window, image);

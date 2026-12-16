@@ -69,6 +69,8 @@ namespace swamp
 
         const std::optional<uint32_t> index = target.acquire(device_);
         if (!index) return; // minimized: nothing to show
+        for (const auto& present : slot_.presents)
+            device_.require(present.window != &target, "A window can only be presented once per submit()");
 
         barrier();
         prepare(source);
@@ -128,10 +130,58 @@ namespace swamp
     void
     ComputePass::dispatch(uint32_t x, uint32_t y, uint32_t z)
     {
+        commands_.device_.require(pipeline_, "Call bind() before dispatch()");
         const VkExtent3D group = pipeline_->group_size;
         vkCmdDispatch(commands_.slot_.cmd,
                       (x + group.width  - 1) / group.width,
                       (y + group.height - 1) / group.height,
                       (z + group.depth  - 1) / group.depth);
+    }
+
+        Commands::TempBytes Commands::alloc_temp_bytes(uint64_t count, uint64_t element_size, uint64_t align)
+    {
+        device_.require(count > 0, "alloc_temp() and upload() need at least one element");
+        device_.require(count <= UINT64_MAX / 2 / element_size, "alloc_temp() is too large");
+        const uint64_t size = count * element_size;
+        align = std::max<uint64_t>(align, 16);
+
+        auto& buffers = device_.pool<BufferData>();
+        uint64_t offset = (slot_.temp_offset + align - 1) / align * align;
+
+        // Full, or no block yet: add one.
+        if (slot_.temp_blocks.empty() || offset + size > buffers.get(slot_.temp_blocks.back())->size)
+        {
+            slot_.temp_blocks.push_back(device_.acquire_temp_block(size));
+            offset = 0;
+        }
+        slot_.temp_offset = offset + size;
+
+        const Handle<BufferData> block = slot_.temp_blocks.back();
+        return { SliceBase{&device_, block, offset, size}, buffers.get(block)->mapped + offset };
+    }
+
+    void Commands::copy_bytes(const SliceBase& from, const SliceBase& to)
+    {
+        device_.require(from.size_ == to.size_, "copy() needs two parts of the same size");
+        if (from.size_ == 0) return;
+
+        barrier();
+        const VkBufferCopy region = { from.offset_, to.offset_, from.size_ };
+        vkCmdCopyBuffer(slot_.cmd, from.data().buffer, to.data().buffer, 1, &region);
+    }
+
+    std::shared_ptr<ReadbackData> Commands::read_bytes(const SliceBase& from)
+    {
+        device_.require(from.size_ > 0, "read() needs at least one element");
+
+        auto result = std::make_shared<ReadbackData>(&device_);
+        const bool ok = result->buffer.init(device_, { .size = from.size_, .memory = Memory::READBACK }).has_value();
+        device_.require(ok, "Out of memory for read()");
+
+        barrier();
+        const VkBufferCopy region = { from.offset_, 0, from.size_ };
+        vkCmdCopyBuffer(slot_.cmd, from.data().buffer, result->buffer.buffer, 1, &region);
+        slot_.readbacks.push_back(result);
+        return result;
     }
 }
