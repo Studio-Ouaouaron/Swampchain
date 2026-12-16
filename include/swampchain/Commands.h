@@ -52,6 +52,7 @@ namespace swamp
         template <GpuType T>
         void write(const Slice<T>& to, std::span<const std::type_identity_t<T>> values)
         {
+            if (values.empty()) return;
             copy(Slice<T>{upload(values)}, to.slice(0, values.size()));
         }
         template <GpuType T>

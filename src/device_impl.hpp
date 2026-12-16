@@ -10,6 +10,7 @@
 #include "GenerationnalPool.h"
 #include "Image_impl.hpp"
 #include "Pipeline_impl.hpp"
+#include "ShaderErrors.hpp"
 #include "Window_impl.hpp"
 
 
@@ -61,7 +62,6 @@ namespace swamp {
 
         QueueEntry main_queue;
 
-        Bindless bindless;
         /// Created objects.
         std::tuple<
             GenerationalPool<WindowData>,
@@ -70,8 +70,16 @@ namespace swamp {
             GenerationalPool<BufferData>
         > pools;
 
+        uint64_t temp_block_size;
+        std::vector<Handle<BufferData>> free_temp_blocks;
+        Handle<BufferData> acquire_temp_block(uint64_t size);
+        bool debug = false;
+        ShaderErrors shader_errors;
+
+        Bindless bindless;
+
         explicit DeviceImpl(const Device::CreateInfo& create_info)
-            : pools{create_info.window_cap, create_info.image_cap, create_info.pipeline_cap, create_info.buffer_cap}, temp_block_size(create_info.temp_block_size)
+            : pools{create_info.window_cap, create_info.image_cap, create_info.pipeline_cap, create_info.buffer_cap}, temp_block_size(create_info.temp_block_size), debug(create_info.enable_validation)
         {
             exists = true;
         }
@@ -96,6 +104,7 @@ namespace swamp {
         ~DeviceImpl()
         {
             if (device != VK_NULL_HANDLE) vkDeviceWaitIdle(device);
+            shader_errors.check(*this);
             for (CommandSlot& slot : command_slots) release_temp_memory(slot);
             for (const Handle<BufferData> block : free_temp_blocks) free_temp_block(block);
             std::apply([&](auto&... pool) { (cleanup_pool(pool), ...); }, pools);
@@ -109,6 +118,7 @@ namespace swamp {
             command_slots.clear();
 
             if (device != VK_NULL_HANDLE) bindless.deinit(device);
+            shader_errors.deinit(*this);
             if (timeline != VK_NULL_HANDLE) vkDestroySemaphore(device, timeline, nullptr);
             if (allocator != VK_NULL_HANDLE) vmaDestroyAllocator(allocator);
             if (device != VK_NULL_HANDLE)           vkDestroyDevice(device, nullptr);
@@ -171,9 +181,7 @@ namespace swamp {
             std::abort();
         }
 
-        uint64_t temp_block_size;
-        std::vector<Handle<BufferData>> free_temp_blocks;
-        Handle<BufferData> acquire_temp_block(uint64_t size);
+
         void free_temp_block(Handle<BufferData> block);
         void release_temp_memory(CommandSlot& slot);
     };

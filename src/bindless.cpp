@@ -4,38 +4,50 @@
 namespace swamp {
     void Bindless::init(DeviceImpl& device, uint32_t image_count)
     {
-        // Binding 0: every image, as an array.
-        const VkDescriptorSetLayoutBinding binding = {
-            .binding         = 0,
-            .descriptorType  = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
-            .descriptorCount = image_count,
-            .stageFlags      = VK_SHADER_STAGE_ALL,
+        const VkDescriptorSetLayoutBinding bindings[] = {
+            { // every image, as an array
+                .binding         = 0,
+                .descriptorType  = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+                .descriptorCount = image_count,
+                .stageFlags      = VK_SHADER_STAGE_ALL,
+            },
+            { // errors found by shaders, only filled in debug
+                .binding         = 1,
+                .descriptorType  = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                .descriptorCount = 1,
+                .stageFlags      = VK_SHADER_STAGE_ALL,
+            },
         };
-        // Entries may be empty, and changed while the set is in use.
-        const VkDescriptorBindingFlags flags = VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT
-                                             | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT
-                                             | VK_DESCRIPTOR_BINDING_UPDATE_UNUSED_WHILE_PENDING_BIT;
+        const VkDescriptorBindingFlags flags[] = {
+            // Entries may be empty, and changed while the set is in use.
+            VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT
+                | VK_DESCRIPTOR_BINDING_UPDATE_UNUSED_WHILE_PENDING_BIT,
+            VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT,
+        };
         const VkDescriptorSetLayoutBindingFlagsCreateInfo flags_info = {
             .sType         = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO,
-            .bindingCount  = 1,
-            .pBindingFlags = &flags,
+            .bindingCount  = 2,
+            .pBindingFlags = flags,
         };
         const VkDescriptorSetLayoutCreateInfo set_info = {
             .sType        = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
             .pNext        = &flags_info,
             .flags        = VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT,
-            .bindingCount = 1,
-            .pBindings    = &binding,
+            .bindingCount = 2,
+            .pBindings    = bindings,
         };
         device.check(vkCreateDescriptorSetLayout(device.device, &set_info, nullptr, &set_layout), "vkCreateDescriptorSetLayout");
 
-        const VkDescriptorPoolSize size = { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, image_count };
+        const VkDescriptorPoolSize sizes[] = {
+            { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, image_count },
+            { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1 },
+        };
         const VkDescriptorPoolCreateInfo pool_info = {
             .sType         = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
             .flags         = VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT,
             .maxSets       = 1,
-            .poolSizeCount = 1,
-            .pPoolSizes    = &size,
+            .poolSizeCount = 2,
+            .pPoolSizes    = sizes,
         };
         device.check(vkCreateDescriptorPool(device.device, &pool_info, nullptr, &pool), "vkCreateDescriptorPool");
 
@@ -79,6 +91,20 @@ namespace swamp {
             .descriptorCount = 1,
             .descriptorType  = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
             .pImageInfo      = &image,
+        };
+        vkUpdateDescriptorSets(device, 1, &write, 0, nullptr);
+    }
+
+    void Bindless::set_error_buffer(VkDevice device, VkBuffer buffer)
+    {
+        const VkDescriptorBufferInfo info = { buffer, 0, VK_WHOLE_SIZE };
+        const VkWriteDescriptorSet write = {
+            .sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+            .dstSet          = set,
+            .dstBinding      = 1,
+            .descriptorCount = 1,
+            .descriptorType  = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+            .pBufferInfo     = &info,
         };
         vkUpdateDescriptorSets(device, 1, &write, 0, nullptr);
     }

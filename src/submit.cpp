@@ -51,6 +51,7 @@ namespace swamp
         }
 
         CommandSlot& slot = acquire_command_slot();
+        shader_errors.check(*this);
 
         const VkCommandBufferBeginInfo begin_info = {
             .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
@@ -64,7 +65,7 @@ namespace swamp
         record(commands);
         recording = was_recording;
 
-        if (!slot.readbacks.empty())
+        if (!slot.readbacks.empty() || debug)
         {
             // Makes the results visible to the CPU.
             const VkMemoryBarrier2 to_cpu = {

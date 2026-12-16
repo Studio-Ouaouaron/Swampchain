@@ -3,6 +3,5 @@
 
 struct DoublePush
 {
-    swamp::Ptr<float> values;
-    uint32_t          count;
+    swamp::Span<float> values;
 };

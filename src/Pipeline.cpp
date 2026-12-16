@@ -40,8 +40,9 @@ namespace swamp {
     std::expected<void, PipelineError> PipelineData::init(DeviceImpl& device, const ComputePipeline::CreateInfo& info)
     {
         if (info.file.empty()) return create(device, info.spirv);
+        if (device.debug) debug_id = device.shader_errors.add(info.file.filename().string());
+        const auto shader = compile_slang(info.file, info.entry_point, debug_id);
 
-        const auto shader = compile_slang(info.file, info.entry_point);
         if (!shader)
         {
             device.report(Severity::Error, shader.error());
@@ -87,8 +88,10 @@ namespace swamp {
 
     void PipelineData::deinit(DeviceImpl& device)
     {
-        if (!pipeline) return;
         vkDeviceWaitIdle(device.device); // TODO: deletion queue
+        device.shader_errors.check(device); // last chance to report
+        device.shader_errors.remove(debug_id);
+        debug_id = 0;
 
         vkDestroyPipeline(device.device, pipeline, nullptr);
         pipeline = VK_NULL_HANDLE;
@@ -110,8 +113,7 @@ namespace swamp {
 
     void PipelineData::reload(DeviceImpl& device)
     {
-        const auto shader = compile_slang(file, entry_point);
-        if (!shader)
+        const auto shader = compile_slang(file, entry_point, debug_id);        if (!shader)
         {
             device.report(Severity::Error, shader.error());
             return; // keep the old one
@@ -124,7 +126,10 @@ namespace swamp {
             return;
         }
 
-        deinit(device);
+        vkDeviceWaitIdle(device.device); // TODO: deletion queue
+        device.shader_errors.check(device);
+        device.shader_errors.reset(debug_id);
+        vkDestroyPipeline(device.device, pipeline, nullptr);
         pipeline   = fresh.pipeline;
         group_size = fresh.group_size;
         watched    = watch(shader->files);

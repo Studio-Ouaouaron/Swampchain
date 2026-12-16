@@ -10,7 +10,7 @@ namespace swamp {
     using Slang::ComPtr;
 
     std::expected<CompiledShader, std::string>
-    compile_slang(const std::filesystem::path& file, const std::string& entry_point)
+    compile_slang(const std::filesystem::path& file, const std::string& entry_point, uint32_t debug_id)
     {
         // Slow to create (a few hundred ms), so it's kept for the whole program.
         static const ComPtr<slang::IGlobalSession> global = [] {
@@ -28,7 +28,12 @@ namespace swamp {
         slang::TargetDesc target;
         target.format  = SLANG_SPIRV;
         target.profile = global->findProfile("spirv_1_6");
-        target.forceGLSLScalarBufferLayout = true; // same memory layout as C++ structs
+
+        slang::CompilerOptionEntry c_layout;
+        c_layout.name            = slang::CompilerOptionName::ForceCLayout;
+        c_layout.value.intValue0 = 1;
+        target.compilerOptionEntries    = &c_layout;
+        target.compilerOptionEntryCount = 1;
 
         const std::string folder = file.parent_path().string();
         const char* search_paths[] = { folder.c_str(), SWAMPCHAIN_INCLUDE_DIR };
@@ -38,6 +43,12 @@ namespace swamp {
         desc.targetCount     = 1;
         desc.searchPaths     = search_paths;
         desc.searchPathCount = 2;
+
+        const std::string id = std::to_string(debug_id);
+        const slang::PreprocessorMacroDesc debug_macro = { "SWAMP_DEBUG", id.c_str() };
+        desc.preprocessorMacros     = &debug_macro;
+        desc.preprocessorMacroCount = debug_id != 0 ? 1 : 0;
+
 
         ComPtr<slang::ISession> session;
         if (SLANG_FAILED(global->createSession(desc, session.writeRef())))

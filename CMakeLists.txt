@@ -46,6 +46,8 @@ add_library(Swampchain STATIC
         include/swampchain/shared/buffers.h
         src/Buffer_impl.hpp
         src/Buffer.cpp
+        src/ShaderErrors.hpp
+        src/ShaderErrors.cpp
 )
 
 add_library(swampchain::swampchain ALIAS Swampchain)

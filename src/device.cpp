@@ -216,8 +216,16 @@ namespace swamp
             .pQueuePriorities = &queue_priority,
         });
 
+        VkPhysicalDeviceVulkan11Features features11 = {
+            .sType                    = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES,
+            .storageBuffer16BitAccess = VK_TRUE,
+        };
+
         VkPhysicalDeviceVulkan12Features features12 = {
             .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES,
+            .pNext = &features11,
+            .storageBuffer8BitAccess = VK_TRUE,
+            .shaderInt8              = VK_TRUE,
             .descriptorIndexing                           = VK_TRUE,
             .shaderStorageImageArrayNonUniformIndexing    = VK_TRUE,
             .descriptorBindingStorageImageUpdateAfterBind = VK_TRUE,
@@ -241,6 +249,7 @@ namespace swamp
             .features = {
                 .shaderStorageImageReadWithoutFormat  = VK_TRUE,
                 .shaderStorageImageWriteWithoutFormat = VK_TRUE,
+                .shaderInt16 = VK_TRUE,
             },
         };
 
@@ -299,6 +308,8 @@ namespace swamp
 
 
         impl->bindless.init(*impl, create_info.image_cap);
+        if (impl->debug) impl->shader_errors.init(*impl, create_info.pipeline_cap);
+
         return Device(std::move(impl));
     }
 

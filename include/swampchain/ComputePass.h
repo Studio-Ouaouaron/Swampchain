@@ -15,6 +15,8 @@ namespace swamp {
     public:
         void bind(const ComputePipeline& pipeline);
 
+        void barrier();
+
         template <class T>
             requires std::is_trivially_copyable_v<T>
         void push(const T& data)

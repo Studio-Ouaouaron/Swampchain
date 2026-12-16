@@ -14,15 +14,15 @@ int main()
         },
     });
 
-    auto buffer   = device->create_buffer<float>(4).value();
     auto pipeline = device->create_compute_pipeline({ .file = EXAMPLE_DIR "/double.slang" }).value();
 
-    device->write(buffer, std::vector<float>{ 1, 2, 3, 4 });
+    auto buffer = device->create_buffer<float>(8).value();
+    device->write(buffer, std::vector<float>(8, 1));
 
     device->submit([&](swamp::Commands& cmd) {
         cmd.compute("double", [&](swamp::ComputePass& pass) {
             pass.bind(pipeline);
-            pass.push(DoublePush{ .values = buffer, .count = 4 });
+            pass.push(DoublePush{ .values = buffer.slice(0, 4) });
             pass.dispatch(4);
         });
     });

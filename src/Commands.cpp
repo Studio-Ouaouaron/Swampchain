@@ -120,6 +120,8 @@ namespace swamp
         vkCmdBindPipeline(commands_.slot_.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline_->pipeline);
     }
 
+    void ComputePass::barrier() { commands_.barrier(); }
+
     void
     ComputePass::push_bytes(std::span<const std::byte> bytes)
     {
@@ -164,6 +166,8 @@ namespace swamp
     {
         device_.require(from.size_ == to.size_, "copy() needs two parts of the same size");
         if (from.size_ == 0) return;
+        device_.require(!(from.handle_ == to.handle_) || from.offset_ + from.size_ <= to.offset_ || to.offset_ + to.size_ <= from.offset_,
+                "copy() can't overlap inside the same buffer");
 
         barrier();
         const VkBufferCopy region = { from.offset_, to.offset_, from.size_ };

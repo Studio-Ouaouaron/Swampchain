@@ -27,5 +27,7 @@ namespace swamp {
         std::filesystem::path    file;
         std::string              entry_point;
         std::vector<WatchedFile> watched;
+
+        uint32_t debug_id = 0;
     };
 }
