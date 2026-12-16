@@ -71,7 +71,7 @@ namespace swamp {
         > pools;
 
         explicit DeviceImpl(const Device::CreateInfo& create_info)
-            : pools{create_info.window_cap, create_info.image_cap, create_info.pipeline_cap, create_info.buffer_cap}
+            : pools{create_info.window_cap, create_info.image_cap, create_info.pipeline_cap, create_info.buffer_cap}, temp_block_size(create_info.temp_block_size)
         {
             exists = true;
         }
