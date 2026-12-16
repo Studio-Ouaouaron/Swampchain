@@ -80,7 +80,6 @@ namespace swamp {
     void ImageData::deinit(DeviceImpl& device)
     {
         if (!image) return;
-        vkDeviceWaitIdle(device.device); // temporary: the GPU may still be using it TODO: deletion queue
 
         vkDestroyImageView(device.device, view, nullptr);
         vmaDestroyImage(device.allocator, image, allocation);

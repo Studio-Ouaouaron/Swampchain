@@ -105,6 +105,7 @@ namespace swamp {
         {
             if (device != VK_NULL_HANDLE) vkDeviceWaitIdle(device);
             shader_errors.check(*this);
+            collect();
             for (CommandSlot& slot : command_slots) release_temp_memory(slot);
             for (const Handle<BufferData> block : free_temp_blocks) free_temp_block(block);
             std::apply([&](auto&... pool) { (cleanup_pool(pool), ...); }, pools);
@@ -135,6 +136,13 @@ namespace swamp {
             auto& resources = pool<Data>();
 
             auto handle = resources.create();
+            if (!handle && !graveyard.empty())
+            {
+                Ticket{this, last_value}.wait();
+                collect();
+                handle = resources.create();
+            }
+
             if (!handle)
                 return std::unexpected(Error{Error::Code::OUT_OF_POOL_MEMORY});
 
@@ -147,16 +155,33 @@ namespace swamp {
             return *handle;
         }
 
+        /// The handle becomes invalid now, the object is destroyed once the GPU is done with it.
         template <class Data>
         void destroy_resource(Handle<Data> handle)
         {
             require(!recording, "Resources can't be destroyed inside submit()");
-            auto& resources = pool<Data>();
+            if (!pool<Data>().valid(handle)) return;
 
-            Data* data = resources.get(handle);
-            if (!data) return;
-            data->deinit(*this);
-            resources.destroy(handle);
+            pool<Data>().retire(handle);
+            when_unused([this, index = handle.index] {
+                pool<Data>().retired(index).deinit(*this);
+                pool<Data>().release(index);
+            });
+        }
+
+        struct Grave { std::uint64_t ticket; std::function<void()> destroy; };
+        std::deque<Grave> graveyard;
+
+        void when_unused(std::function<void()> destroy) { graveyard.push_back({ last_value, std::move(destroy) }); }
+
+        void collect()
+        {
+            while (!graveyard.empty() && Ticket{this, graveyard.front().ticket}.is_done())
+            {
+                const Grave grave = std::move(graveyard.front());
+                graveyard.pop_front();
+                grave.destroy();
+            }
         }
 
 

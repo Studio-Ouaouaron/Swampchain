@@ -53,12 +53,23 @@ public:
     void destroy(Handle<T> h)
     {
         if (!valid(h)) return;
-        Slot& s = slots[h.index];
-        std::destroy_at(&s.value);
-        ++s.generation;
-        s.next_free = first_free;
-        first_free = h.index;
+        retire(h);
+        release(h.index);
+    }
 
+    void retire(Handle<T> h)
+    {
+        if (valid(h)) ++slots[h.index].generation;
+    }
+
+    T& retired(uint32_t index) { return slots[index].value; }
+
+    void release(uint32_t index)
+    {
+        Slot& s = slots[index];
+        std::destroy_at(&s.value);
+        s.next_free = first_free;
+        first_free = index;
         occupied--;
     }
 

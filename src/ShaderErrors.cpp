@@ -30,9 +30,21 @@ namespace swamp {
         return 0; // full: this shader isn't checked
     }
 
-    void ShaderErrors::remove(uint32_t id)
+    void ShaderErrors::remove(DeviceImpl& device, uint32_t id)
     {
-        if (id != 0) shaders[id].name.clear();
+        if (id == 0) return;
+        report(device, id); // last chance
+        shaders[id].name.clear();
+    }
+
+    void ShaderErrors::report(DeviceImpl& device, uint32_t id)
+    {
+        const Entry entry = reinterpret_cast<const Entry*>(buffer.mapped)[id];
+        if (entry.found == 0 || shaders[id].reported) return;
+
+        shaders[id].reported = true;
+        device.report(Severity::Error, std::format("{}: {} index {}, outside of a Span of {} elements",
+            shaders[id].name, entry.is_write ? "writes" : "reads", entry.index, entry.count));
     }
 
     void ShaderErrors::reset(uint32_t id)
@@ -51,13 +63,10 @@ namespace swamp {
             Shader& shader = shaders[id];
             if (shader.name.empty() || shader.reported || entries[id].found == 0) continue;
 
-            // The GPU may still be writing the details: wait until everything sent so far is done.
             if (shader.ready_at == 0) shader.ready_at = device.last_value;
             if (!Ticket{&device, shader.ready_at}.is_done()) continue;
 
-            shader.reported = true;
-            device.report(Severity::Error, std::format("{}: {} index {}, outside of a Span of {} elements",
-                shader.name, entries[id].is_write ? "writes" : "reads", +entries[id].index, +entries[id].count));
+            report(device, id);
         }
     }
 }

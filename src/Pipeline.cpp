@@ -88,9 +88,7 @@ namespace swamp {
 
     void PipelineData::deinit(DeviceImpl& device)
     {
-        vkDeviceWaitIdle(device.device); // TODO: deletion queue
-        device.shader_errors.check(device); // last chance to report
-        device.shader_errors.remove(debug_id);
+        device.shader_errors.remove(device, debug_id);
         debug_id = 0;
 
         vkDestroyPipeline(device.device, pipeline, nullptr);
@@ -113,25 +111,31 @@ namespace swamp {
 
     void PipelineData::reload(DeviceImpl& device)
     {
-        const auto shader = compile_slang(file, entry_point, debug_id);        if (!shader)
+        const uint32_t new_id = device.debug ? device.shader_errors.add(file.filename().string()) : 0;
+
+        const auto shader = compile_slang(file, entry_point, new_id);
+        if (!shader)
         {
+            device.shader_errors.remove(device, new_id);
             device.report(Severity::Error, shader.error());
-            return; // keep the old one
+            return;
         }
 
         PipelineData fresh;
         if (!fresh.create(device, shader->spirv))
         {
+            device.shader_errors.remove(device, new_id);
             device.report(Severity::Error, "Could not recreate the pipeline of " + file.string());
             return;
         }
 
-        vkDeviceWaitIdle(device.device); // TODO: deletion queue
-        device.shader_errors.check(device);
-        device.shader_errors.reset(debug_id);
-        vkDestroyPipeline(device.device, pipeline, nullptr);
+        device.when_unused([&device, old_pipeline = pipeline, old_id = debug_id] {
+            device.shader_errors.remove(device, old_id);
+            vkDestroyPipeline(device.device, old_pipeline, nullptr);
+        });
         pipeline   = fresh.pipeline;
         group_size = fresh.group_size;
+        debug_id   = new_id;
         watched    = watch(shader->files);
         device.report(Severity::Info, "Reloaded " + file.string());
     }

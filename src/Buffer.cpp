@@ -54,7 +54,6 @@ namespace swamp {
     void BufferData::deinit(DeviceImpl& device)
     {
         if (!buffer) return;
-        vkDeviceWaitIdle(device.device); // TODO: deletion queue
         destroy(device);
     }
 

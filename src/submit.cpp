@@ -52,6 +52,7 @@ namespace swamp
 
         CommandSlot& slot = acquire_command_slot();
         shader_errors.check(*this);
+        collect();
 
         const VkCommandBufferBeginInfo begin_info = {
             .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,

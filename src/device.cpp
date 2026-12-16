@@ -323,7 +323,12 @@ namespace swamp
     }
     void Device::destroy_window(Window win)
     {
-        impl_->destroy_resource(win.handle_);
+        impl_->require(!impl_->recording, "Resources can't be destroyed inside submit()");
+        WindowData* data = impl_->pool<WindowData>().get(win.handle_);
+        if (!data) return;
+
+        data->deinit(*impl_);
+        impl_->pool<WindowData>().destroy(win.handle_);
     }
 
     std::expected<Image, Image::Error> Device::create_image(const Image::CreateInfo &info) {

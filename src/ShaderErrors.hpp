@@ -13,7 +13,8 @@ namespace swamp {
         void deinit(DeviceImpl& device);
 
         uint32_t add(const std::string& name); ///< Returns the shader's id, or 0 if there's no room.
-        void remove(uint32_t id);
+        void remove(DeviceImpl& device, uint32_t id);
+        void report(DeviceImpl& device, uint32_t id);
         void reset(uint32_t id);               ///< The shader can report again. The GPU must be done with it.
         void check(DeviceImpl& device);        ///< Reports new errors.
 
