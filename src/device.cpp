@@ -18,19 +18,25 @@ namespace swamp
 
         explicit operator bool() const { return main_queue_index.has_value(); }
     };
-    QueueSupport get_queue_support(VkPhysicalDevice device)
+    QueueSupport get_queue_support(VkInstance instance, VkPhysicalDevice device)
     {
         uint32_t queueFamilyCount = 0;
         vkGetPhysicalDeviceQueueFamilyProperties(device, &queueFamilyCount, nullptr);
         std::vector<VkQueueFamilyProperties> queueFamilies(queueFamilyCount);
         vkGetPhysicalDeviceQueueFamilyProperties(device, &queueFamilyCount, queueFamilies.data());
 
-        auto find_queue_family_index = [&queueFamilies](VkQueueFlags include, VkQueueFlags exclude) -> std::optional<uint32_t> {
+        auto find_queue_family_index = [&queueFamilies, instance, device](VkQueueFlags include, VkQueueFlags exclude, bool needs_present) -> std::optional<uint32_t> {
             for (uint32_t i = 0; i < static_cast<uint32_t>(queueFamilies.size()); ++i)
             {
                 const VkQueueFlags flags = queueFamilies[i].queueFlags;
                 if ((flags & include) == include && (flags & exclude) == 0) {
-                    return i;
+                    if (!needs_present) {
+                        return i;
+                    }else {
+                        if (SDL_Vulkan_GetPresentationSupport(instance, device, i)) {
+                            return i;
+                        }
+                    }
                 }
             }
             return std::nullopt;
@@ -38,7 +44,7 @@ namespace swamp
 
         return QueueSupport
         {
-            .main_queue_index = find_queue_family_index(VK_QUEUE_GRAPHICS_BIT, 0),
+            .main_queue_index = find_queue_family_index(VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, 0, true),
         };
     }
 
@@ -81,8 +87,7 @@ namespace swamp
             return std::unexpected(Error{ErrorCode::NULL_ERROR_HANDLER});
         }
 
-        // Loads the Vulkan loader (libvulkan) at runtime; fails if it isn't installed.
-        if (volkInitialize() != VK_SUCCESS)
+        if (!SDL_Vulkan_LoadLibrary(nullptr) || volkInitialize() != VK_SUCCESS)
         {
             return std::unexpected(Error{ErrorCode::VULKAN_LOADER_NOT_FOUND});
         }
@@ -157,7 +162,7 @@ namespace swamp
         std::vector<VkPhysicalDevice> physical_device_list{physical_device_count};
         vkEnumeratePhysicalDevices(impl.get()->instance, &physical_device_count, physical_device_list.data());
 
-        auto score_device = [](VkPhysicalDevice device) -> int
+        auto score_device = [&impl](VkPhysicalDevice device) -> int
         {
             int score = 0;
             VkPhysicalDeviceProperties props;
@@ -167,7 +172,7 @@ namespace swamp
                 score += 1000;
             }
 
-            if (!get_queue_support(device))
+            if (!get_queue_support(impl->instance, device))
             {
                 return -1;
             }
@@ -197,7 +202,7 @@ namespace swamp
         };
 
 
-        QueueSupport queue_support = get_queue_support(impl.get()->physical_device);
+        QueueSupport queue_support = get_queue_support(impl->instance, impl->physical_device);
         std::vector<VkDeviceQueueCreateInfo> queue_create_infos;
         float queue_priority = 1.0f;
         queue_create_infos.push_back(VkDeviceQueueCreateInfo{
@@ -218,6 +223,7 @@ namespace swamp
             .descriptorBindingPartiallyBound              = VK_TRUE,
             .runtimeDescriptorArray                       = VK_TRUE,
             .scalarBlockLayout                            = VK_TRUE,
+            .timelineSemaphore                            = VK_TRUE,
             .bufferDeviceAddress                          = VK_TRUE,
         };
         VkPhysicalDeviceVulkan13Features features13 = {
@@ -227,9 +233,18 @@ namespace swamp
             .dynamicRendering = VK_TRUE,
         };
 
+        const VkPhysicalDeviceFeatures2 features = {
+            .sType    = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
+            .pNext    = &features13,
+            .features = {
+                .shaderStorageImageReadWithoutFormat  = VK_TRUE,
+                .shaderStorageImageWriteWithoutFormat = VK_TRUE,
+            },
+        };
+
         VkDeviceCreateInfo device_create_info = {
             .sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
-            .pNext = &features13,
+            .pNext = &features,
             .flags = 0,
             .queueCreateInfoCount = static_cast<uint32_t>(queue_create_infos.size()),
             .pQueueCreateInfos = queue_create_infos.data(),
@@ -243,12 +258,45 @@ namespace swamp
 
         volkLoadDevice(impl.get()->device);
 #pragma endregion
+        const VkSemaphoreTypeCreateInfo type =
+        {
+            .sType         = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO,
+            .semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE,
+            .initialValue  = 0,
+        };
+        const VkSemaphoreCreateInfo info =
+        {
+            .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO,
+            .pNext = &type,
+        };
+        if (vkCreateSemaphore(impl->device, &info, nullptr, &impl->timeline) != VK_SUCCESS)
+        {
+            return std::unexpected(Error{ErrorCode::FAILED_TO_CREATE_DEVICE});
+        }
+
+        const VmaVulkanFunctions vma_functions = {
+            .vkGetInstanceProcAddr = vkGetInstanceProcAddr,
+            .vkGetDeviceProcAddr   = vkGetDeviceProcAddr,
+        };
+        const VmaAllocatorCreateInfo vma_info = {
+            .flags            = VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT,
+            .physicalDevice   = impl->physical_device,
+            .device           = impl->device,
+            .pVulkanFunctions = &vma_functions,
+            .instance         = impl->instance,
+            .vulkanApiVersion = VK_API_VERSION_1_3,
+        };
+        if (vmaCreateAllocator(&vma_info, &impl->allocator) != VK_SUCCESS)
+        {
+            return std::unexpected(Error{ErrorCode::FAILED_TO_CREATE_DEVICE});
+        }
+
 
         impl.get()->main_queue.queue_family_index = queue_support.main_queue_index.value();
         vkGetDeviceQueue(impl->device, impl->main_queue.queue_family_index, 0, &impl->main_queue.queue);
 
 
-
+        impl->bindless.init(*impl, create_info.image_cap);
         return Device(std::move(impl));
     }
 
@@ -265,8 +313,43 @@ namespace swamp
         impl_->destroy_resource(win.handle_);
     }
 
+    std::expected<Image, Image::Error> Device::create_image(const Image::CreateInfo &info) {
+        auto handle = impl_->create_resource<ImageData>(info);
+        if (!handle) return std::unexpected(handle.error());
+
+        Image image{impl_.get(), *handle};
+        impl_->bindless.set_image(impl_->device, image.index(), image.data().view);
+        impl_->submit([&](Commands& cmd) { cmd.prepare(image.data()); });
+        return image;
+    }
+    void Device::destroy_image(Image image)
+    {
+        impl_->destroy_resource(image.handle_);
+    }
+
+    std::expected<ComputePipeline, PipelineError> Device::create_compute_pipeline(const ComputePipeline::CreateInfo& info) {
+        auto handle = impl_->create_resource<PipelineData>(info);
+        if (!handle) return std::unexpected(handle.error());
+        return ComputePipeline{impl_.get(), *handle};
+    }
+    void Device::destroy_pipeline(ComputePipeline pipeline)
+    {
+        impl_->destroy_resource(pipeline.handle_);
+    }
 
 #pragma endregion
+
+    void Device::reload_shaders()
+    {
+        const auto now = std::chrono::steady_clock::now();
+        if (now - impl_->last_reload_check < std::chrono::milliseconds(200)) return;
+        impl_->last_reload_check = now;
+
+        impl_->pool<PipelineData>().for_each_alive([&](PipelineData& data) {
+            if (data.files_changed()) data.reload(*impl_);
+        });
+    }
+
 
 
     Device::Device(std::unique_ptr<DeviceImpl> impl) : impl_(std::move(impl)) { }

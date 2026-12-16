@@ -30,3 +30,30 @@ CPMAddPackage(
         "SDL_INSTALL OFF"
         "SDL_VULKAN ON"
 )
+
+CPMAddPackage(
+        NAME VulkanMemoryAllocator
+        GITHUB_REPOSITORY GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator
+        GIT_TAG v3.5.0
+        SYSTEM YES
+)
+
+set(SWAMPCHAIN_SLANG_VERSION 2026.24.1)
+
+if(WIN32)
+    set(SLANG_ARCHIVE windows-x86_64.zip)
+elseif(UNIX AND NOT APPLE)
+    set(SLANG_ARCHIVE linux-x86_64.tar.gz)
+else()
+    message(FATAL_ERROR "Add the Slang package for this platform in cmake/slang.cmake")
+endif()
+
+CPMAddPackage(
+        NAME slang_prebuilt
+        VERSION ${SWAMPCHAIN_SLANG_VERSION}
+        URL https://github.com/shader-slang/slang/releases/download/v${SWAMPCHAIN_SLANG_VERSION}/slang-${SWAMPCHAIN_SLANG_VERSION}-${SLANG_ARCHIVE}
+        DOWNLOAD_ONLY YES
+)
+
+set(CMAKE_FIND_PACKAGE_TARGETS_GLOBAL TRUE) # so other folders can link to it
+find_package(slang CONFIG REQUIRED PATHS ${slang_prebuilt_SOURCE_DIR} NO_DEFAULT_PATH)

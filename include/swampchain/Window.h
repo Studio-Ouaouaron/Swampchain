@@ -1,7 +1,6 @@
 #pragma once
-#include <expected>
-#include <string>
 
+#include <string>
 #include "Error.hpp"
 #include "Handle.h"
 #include "Resource.h"
@@ -17,8 +16,11 @@ namespace swamp {
         struct CreateInfo
         {
             std::string title = "swamp";
+            int width = 1280;
+            int height = 720;
         };
-        enum class ErrorCode {
+        enum class ErrorCode
+        {
             UNKNOWN,
             OUT_OF_POOL_MEMORY,
             SURFACE_CREATION_FAILED,
@@ -28,6 +30,7 @@ namespace swamp {
 
     private:
         friend class Device;
+        friend class Commands;
         Window(DeviceImpl* device, Handle<WindowData> handle) : Resource(device, handle) {}
     };
 }

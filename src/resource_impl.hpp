@@ -1,3 +1,7 @@
+#pragma once
+#include <cstdio>
+#include <cstdlib>
+
 #include "swampchain/Resource.h"
 #include "device_impl.hpp"
 
@@ -13,7 +17,11 @@ namespace swamp {
     Data& Resource<Data>::data() const
     {
         Data* d = device_->pool<Data>().get(handle_);
-        assert(d && "Resource used after being destroyed");
+        if (!d)
+        {
+            std::fputs("swampchain: resource used after being destroyed\n", stderr);
+            std::abort();
+        }
         return *d;
     }
 }

@@ -81,8 +81,6 @@ public:
 
 private:
     static constexpr uint32_t kNone = UINT32_MAX;
-    uint32_t capacity;
-    uint32_t occupied{0};
 
     struct Slot
     {
@@ -99,6 +97,9 @@ private:
 
         [[nodiscard]] bool alive() const noexcept { return generation & 1u; }
     };
+
+    uint32_t capacity;
+    uint32_t occupied{0};
 
     StableVector<Slot> slots;
     uint32_t first_free = kNone;

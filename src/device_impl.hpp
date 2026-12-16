@@ -1,12 +1,28 @@
 #pragma once
+#include <deque>
 #include <volk.h>
+#include <vk_mem_alloc.h>
 #include <functional>
+
+#include "bindless.hpp"
 #include "swampchain/device.h"
 #include "GenerationnalPool.h"
+#include "Image_impl.hpp"
+#include "Pipeline_impl.hpp"
 #include "Window_impl.hpp"
 
 
 namespace swamp {
+    struct CommandSlot
+    {
+        VkCommandPool   pool   = VK_NULL_HANDLE;
+        VkCommandBuffer cmd    = VK_NULL_HANDLE;
+        std::uint64_t   ticket = 0;
+
+        struct Present { WindowData* window; uint32_t image; };
+        std::vector<Present> presents;
+    };
+
     /// Internal state as to not expose vulkan directly to the library user.
     struct DeviceImpl
     {
@@ -19,21 +35,37 @@ namespace swamp {
 
         VkPhysicalDevice physical_device         = VK_NULL_HANDLE;
         VkDevice device                          = VK_NULL_HANDLE;
+        VmaAllocator allocator = VK_NULL_HANDLE;
 
-        struct QueueEntry {
+        VkSemaphore timeline = VK_NULL_HANDLE;
+        uint64_t last_value  = 0;
+
+        std::pmr::deque<CommandSlot> command_slots;
+        CommandSlot& acquire_command_slot();
+
+        std::chrono::steady_clock::time_point last_reload_check{};
+
+        static constexpr std::uint64_t kMaxPendingSubmits = 16;
+        Ticket submit(const std::function<void(Commands&)>& record);
+
+        struct QueueEntry
+        {
             uint32_t queue_family_index{0};
             VkQueue queue{VK_NULL_HANDLE};
         };
 
         QueueEntry main_queue;
 
+        Bindless bindless;
         /// Created objects.
         std::tuple<
-            GenerationalPool<WindowData>
+            GenerationalPool<WindowData>,
+            GenerationalPool<ImageData>,
+            GenerationalPool<PipelineData>
         > pools;
 
         explicit DeviceImpl(const Device::CreateInfo& create_info)
-            : pools{create_info.window_cap}
+            : pools{create_info.window_cap, create_info.image_cap, create_info.pipeline_cap}
         {
             exists = true;
         }
@@ -42,7 +74,7 @@ namespace swamp {
         GenerationalPool<Data>& pool() { return std::get<GenerationalPool<Data>>(pools); }
 
         template <class Data>
-    void cleanup_pool(GenerationalPool<Data>& pool)
+        void cleanup_pool(GenerationalPool<Data>& pool)
         {
             std::size_t leaked = 0;
             pool.for_each_alive([&](Data& data) {
@@ -62,6 +94,14 @@ namespace swamp {
 
             exists = false;
 
+            for (const CommandSlot& slot : command_slots)
+            {
+                vkDestroyCommandPool(device, slot.pool, nullptr);
+            }
+
+            if (device != VK_NULL_HANDLE) bindless.deinit(device);
+            if (timeline != VK_NULL_HANDLE) vkDestroySemaphore(device, timeline, nullptr);
+            if (allocator != VK_NULL_HANDLE) vmaDestroyAllocator(allocator);
             if (device != VK_NULL_HANDLE)           vkDestroyDevice(device, nullptr);
             if (debug_messenger != VK_NULL_HANDLE)  vkDestroyDebugUtilsMessengerEXT(instance, debug_messenger, nullptr);
             if (instance != VK_NULL_HANDLE)         vkDestroyInstance(instance, nullptr);
@@ -97,6 +137,20 @@ namespace swamp {
             if (!data) return;
             data->deinit(*this);
             resources.destroy(handle);
+        }
+
+
+        void report(Severity severity, const std::string& message) const
+        {
+            if (message_handler) message_handler(severity, message);
+            else std::fprintf(stderr, "swampchain: %s\n", message.c_str());
+        }
+
+        void check(VkResult result, std::string_view what) const
+        {
+            if (result == VK_SUCCESS) return;
+            report(Severity::Error, std::format("{} failed (VkResult {})", what, static_cast<int>(result)));
+            std::abort();
         }
     };
 

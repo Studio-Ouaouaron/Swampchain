@@ -10,7 +10,7 @@ namespace swamp {
     class Resource
     {
     public:
-        /// @brief true if the resource is valid false if it isn't.
+        /// @brief true if the handle for the resource is valid false if it isn't.
         [[nodiscard]] bool valid() const noexcept;
 
     protected:
