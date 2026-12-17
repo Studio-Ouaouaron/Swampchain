@@ -323,7 +323,9 @@ namespace swamp
     std::expected<Window, Window::Error> Device::create_window(const Window::CreateInfo &info) {
         auto handle = impl_->create_resource<WindowData>(info);
         if (!handle) return std::unexpected(handle.error());
-        return Window{impl_.get(), *handle};
+        const Window window{impl_.get(), *handle};
+        store_handle(window.data().window, *handle);
+        return window;
     }
     void Device::destroy_window(Window win)
     {

@@ -41,4 +41,7 @@ namespace swamp {
         std::size_t              current = 0;
         bool                     dirty   = false;
     };
+
+    void store_handle(SDL_Window* window, Handle<WindowData> handle);
+    Handle<WindowData> load_handle(SDL_Window* window);
 }

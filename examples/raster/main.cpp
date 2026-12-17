@@ -29,6 +29,7 @@ int main()
                 running = false;
 
         device->reload_shaders();
+
         device->submit([&](swamp::Commands& cmd) {
             cmd.graphics("triangle", { .colors = {{ image, swamp::Color{ 0.05f, 0.06f, 0.1f, 1 } }} },
                 [&](swamp::GraphicsPass& pass) {

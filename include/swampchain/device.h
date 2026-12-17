@@ -8,6 +8,7 @@
 #include "Error.hpp"
 #include "GraphicsPipeline.h"
 #include "Image.h"
+#include "input.hpp"
 #include "Window.h"
 #include "Ticket.h"
 
@@ -53,7 +54,7 @@ namespace swamp {
         Ticket submit(const std::function<void(Commands&)>& record);
 
         void reload_shaders();
-
+        [[nodiscard]] std::optional<Event> poll_event();
 
         template <GpuType T>
         [[nodiscard]]

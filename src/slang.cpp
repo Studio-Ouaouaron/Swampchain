@@ -43,6 +43,7 @@ namespace swamp {
         desc.targetCount     = 1;
         desc.searchPaths     = search_paths;
         desc.searchPathCount = 2;
+        desc.defaultMatrixLayoutMode = SLANG_MATRIX_LAYOUT_COLUMN_MAJOR;
 
         const std::string id = std::to_string(debug_id);
         const slang::PreprocessorMacroDesc debug_macro = { "SWAMP_DEBUG", id.c_str() };

@@ -27,7 +27,7 @@ namespace swamp {
             WINDOW_CREATION_FAILED,
         };
         using Error = swamp::Error<ErrorCode>;
-
+        void capture_mouse(bool captured);
     private:
         friend class Device;
         friend class Commands;

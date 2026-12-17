@@ -26,7 +26,7 @@ namespace swamp
             uint32_t width  = 0;
             uint32_t height = 0;
             uint32_t depth  = 1;
-            Format format = Format::RGBA8;
+            Format format   = Format::RGBA8;
         };
         enum class ErrorCode {
             UNKNOWN,

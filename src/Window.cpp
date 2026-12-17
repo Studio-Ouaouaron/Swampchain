@@ -158,4 +158,28 @@ namespace swamp
         }
         return std::nullopt;
     }
+
+
+    static constexpr const char* kHandleProperty = "swampchain.handle";
+
+    void
+    store_handle(SDL_Window* window, Handle<WindowData> handle)
+    {
+        const uint64_t packed = uint64_t{handle.generation} << 32 | handle.index;
+        SDL_SetNumberProperty(SDL_GetWindowProperties(window), kHandleProperty, static_cast<Sint64>(packed));
+    }
+
+    Handle<WindowData>
+    load_handle(SDL_Window* window)
+    {
+        if (!window) return {};
+        const auto packed = static_cast<uint64_t>(SDL_GetNumberProperty(SDL_GetWindowProperties(window), kHandleProperty, 0));
+        return {.index = static_cast<uint32_t>(packed), .generation = static_cast<uint32_t>(packed >> 32)};
+    }
+
+    void
+    Window::capture_mouse(bool captured)
+    {
+        SDL_SetWindowRelativeMouseMode(data().window, captured);
+    }
 }
