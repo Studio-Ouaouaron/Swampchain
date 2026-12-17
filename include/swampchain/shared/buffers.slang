@@ -19,6 +19,20 @@
 
 namespace swamp
 {
+    #ifdef SWAMP_DEBUG
+    T load_checked<T>(T* data, uint count, uint i)
+    {
+        if (i < count) return data[i];
+        swamp_report(i, count, 0);
+        return __default<T>();
+    }
+    void store_checked<T>(T* data, uint count, uint i, T value)
+    {
+        if (i < count) data[i] = value;
+        else swamp_report(i, count, 1);
+    }
+    #endif
+
     public typealias Ptr<T> = T*;
 
     public struct Span<T>
@@ -28,20 +42,13 @@ namespace swamp
 
         public __subscript(uint i) -> T
         {
-            get
-            {
-            #ifdef SWAMP_DEBUG
-                if (i >= count) { swamp_report(i, count, 0); return __default<T>(); }
-            #endif
-                return data[i];
-            }
-            [nonmutating] set
-            {
-            #ifdef SWAMP_DEBUG
-                if (i >= count) { swamp_report(i, count, 1); return; }
-            #endif
-                data[i] = newValue;
-            }
+        #ifdef SWAMP_DEBUG
+            get { return load_checked(data, count, i); }
+            [nonmutating] set { store_checked(data, count, i, newValue); }
+        #else
+            get { return data[i]; }
+            [nonmutating] set { data[i] = newValue; }
+        #endif
         }
     }
 }
